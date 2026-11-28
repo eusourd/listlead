@@ -1,0 +1,207 @@
+
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+<!-- This site is hosted on Netlify. Anyone can build and deploy a site
+     like this one for free: https://netlify.new/?utm_campaign=loops&utm_source=ai-legible&utm_medium=owned&utm_content=comment&utm_id=5aaa89ce-fec1-45ed-9356-ab3f26f67162
+     Netlify hosting facts for this site: static/SSR served via Netlify Edge. -->
+<meta property="og:image" content="https://listlead.netlify.app/.netlify/og-image/02a24a67a7bef7380febdecd52932905.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="Lead Manager — CRM simplificado para cadastrar leads comerciais e acompanhar o funil de prospecção diretamente no navegador.">
+    <title>Lead Manager — Gerenciamento de Prospecção</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%234f46e5'/%3E%3Cpath d='M8 9h16l-6 8v6l-4 2v-8z' fill='white'/%3E%3C/svg%3E">
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <a class="skip-link" href="#lead-list-section">Pular para a lista de leads</a>
+
+    <header class="app-header">
+        <div class="container app-header__inner">
+            <div class="brand">
+                <span class="brand__logo" aria-hidden="true">
+                    <svg viewBox="0 0 32 32" width="40" height="40">
+                        <rect width="32" height="32" rx="9" fill="currentColor"/>
+                        <path d="M8 9h16l-6 8v6l-4 2v-8z" fill="#fff"/>
+                    </svg>
+                </span>
+                <div>
+                    <h1 class="brand__title">Lead Manager</h1>
+                    <p class="brand__subtitle">Gerenciamento de prospecção</p>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <main class="container app-main">
+        <div id="app-alert" class="app-alert" role="alert" hidden>
+            <p id="app-alert-message" class="app-alert__message"></p>
+            <div class="app-alert__actions">
+                <button type="button" id="reset-storage-button" class="button button--danger button--sm" hidden>Apagar dados corrompidos</button>
+                <button type="button" id="dismiss-alert-button" class="button button--ghost button--sm" aria-label="Fechar alerta">Fechar</button>
+            </div>
+        </div>
+
+        <!-- SECTION: Dashboard -->
+        <section class="dashboard" aria-labelledby="dashboard-title">
+            <h2 id="dashboard-title" class="visually-hidden">Indicadores</h2>
+            <ul class="dashboard__grid">
+                <li class="stat-card stat-card--total">
+                    <span class="stat-card__label">Total de leads</span>
+                    <strong class="stat-card__value" id="stat-total">0</strong>
+                </li>
+                <li class="stat-card stat-card--progress">
+                    <span class="stat-card__label">Em andamento</span>
+                    <strong class="stat-card__value" id="stat-in-progress">0</strong>
+                </li>
+                <li class="stat-card stat-card--closed">
+                    <span class="stat-card__label">Fechados</span>
+                    <strong class="stat-card__value" id="stat-closed">0</strong>
+                </li>
+                <li class="stat-card stat-card--lost">
+                    <span class="stat-card__label">Perdidos</span>
+                    <strong class="stat-card__value" id="stat-lost">0</strong>
+                </li>
+            </ul>
+        </section>
+
+        <!-- SECTION: Ações -->
+        <section class="actions" aria-label="Ações">
+            <div class="search">
+                <label for="search-input" class="visually-hidden">Pesquisar leads</label>
+                <svg class="search__icon" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+                    <circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2"/>
+                    <path d="m20 20-3.5-3.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+                </svg>
+                <input type="search" id="search-input" class="search__input" placeholder="Buscar por empresa, nicho ou contato" autocomplete="off">
+            </div>
+            <button type="button" id="add-lead-button" class="button button--primary">
+                <span aria-hidden="true">+</span> Adicionar lead
+            </button>
+        </section>
+
+        <!-- SECTION: Lista de leads -->
+        <section id="lead-list-section" class="lead-list-section" aria-labelledby="lead-list-title" tabindex="-1">
+            <div class="lead-list-section__header">
+                <h2 id="lead-list-title" class="section-title">Leads</h2>
+                <p id="lead-count" class="lead-count" aria-live="polite"></p>
+            </div>
+
+            <ul id="lead-list" class="lead-list" aria-labelledby="lead-list-title"></ul>
+
+            <div id="empty-state" class="empty-state" hidden>
+                <span class="empty-state__icon" aria-hidden="true">📋</span>
+                <h3 class="empty-state__title">Nenhum lead cadastrado</h3>
+                <p class="empty-state__text">Adicione a primeira empresa encontrada para começar a acompanhar seu funil de prospecção.</p>
+                <button type="button" id="empty-add-button" class="button button--primary">Adicionar primeiro lead</button>
+            </div>
+
+            <div id="no-results-state" class="empty-state" hidden>
+                <span class="empty-state__icon" aria-hidden="true">🔍</span>
+                <h3 class="empty-state__title">Nenhum resultado encontrado</h3>
+                <p class="empty-state__text">Nenhum lead corresponde a “<span id="no-results-term"></span>”. Tente outro termo.</p>
+                <button type="button" id="clear-search-button" class="button button--ghost">Limpar pesquisa</button>
+            </div>
+        </section>
+
+        <!-- DIALOG: Formulário -->
+        <dialog id="lead-dialog" class="lead-dialog" aria-labelledby="lead-dialog-title">
+            <form id="lead-form" class="lead-form" novalidate>
+                <div class="lead-form__header">
+                    <h2 id="lead-dialog-title" class="lead-form__title">Novo lead</h2>
+                    <button type="button" class="icon-button" data-action="cancel" aria-label="Fechar formulário">✕</button>
+                </div>
+
+                <div id="form-errors" class="form-errors" role="alert" hidden></div>
+
+                <div class="lead-form__body">
+                    <fieldset class="form-group">
+                        <legend class="form-group__legend">Identificação</legend>
+                        <div class="form-field">
+                            <label for="field-company">Empresa <span class="required" aria-hidden="true">*</span></label>
+                            <input type="text" id="field-company" name="company" maxlength="120" required aria-required="true" aria-describedby="error-company">
+                            <p id="error-company" class="field-error" hidden></p>
+                        </div>
+                        <div class="form-field">
+                            <label for="field-niche">Nicho <span class="required" aria-hidden="true">*</span></label>
+                            <input type="text" id="field-niche" name="niche" maxlength="80" required aria-required="true" aria-describedby="error-niche" placeholder="Ex.: Energia Solar">
+                            <p id="error-niche" class="field-error" hidden></p>
+                        </div>
+                        <div class="form-field">
+                            <label for="field-contact-name">Nome do contato</label>
+                            <input type="text" id="field-contact-name" name="contactName" maxlength="80" autocomplete="off">
+                        </div>
+                    </fieldset>
+
+                    <fieldset class="form-group">
+                        <legend class="form-group__legend">Contato</legend>
+                        <div class="form-field">
+                            <label for="field-whatsapp">WhatsApp</label>
+                            <input type="tel" id="field-whatsapp" name="whatsapp" maxlength="20" inputmode="tel" placeholder="71999999999" aria-describedby="error-whatsapp">
+                            <p id="error-whatsapp" class="field-error" hidden></p>
+                        </div>
+                        <div class="form-field">
+                            <label for="field-instagram">Instagram</label>
+                            <input type="text" id="field-instagram" name="instagram" maxlength="60" placeholder="@empresa" aria-describedby="error-instagram">
+                            <p id="error-instagram" class="field-error" hidden></p>
+                        </div>
+                        <div class="form-field">
+                            <label for="field-website">Website</label>
+                            <input type="url" id="field-website" name="website" maxlength="200" placeholder="https://empresa.com.br" aria-describedby="error-website">
+                            <p id="error-website" class="field-error" hidden></p>
+                        </div>
+                    </fieldset>
+
+                    <fieldset class="form-group">
+                        <legend class="form-group__legend">Classificação</legend>
+                        <div class="form-field">
+                            <label for="field-source">Origem <span class="required" aria-hidden="true">*</span></label>
+                            <select id="field-source" name="source" required aria-required="true" aria-describedby="error-source">
+                                <option value="">Selecione a origem</option>
+                            </select>
+                            <p id="error-source" class="field-error" hidden></p>
+                        </div>
+                    </fieldset>
+
+                    <fieldset class="form-group">
+                        <legend class="form-group__legend">Informações adicionais</legend>
+                        <div class="form-field">
+                            <label for="field-notes">Observações</label>
+                            <textarea id="field-notes" name="notes" rows="3" maxlength="1000"></textarea>
+                        </div>
+                    </fieldset>
+                </div>
+
+                <div class="lead-form__footer">
+                    <p class="form-hint"><span aria-hidden="true">*</span> Campos obrigatórios</p>
+                    <div class="lead-form__buttons">
+                        <button type="button" class="button button--ghost" data-action="cancel">Cancelar</button>
+                        <button type="submit" class="button button--primary" id="save-lead-button">Salvar</button>
+                    </div>
+                </div>
+            </form>
+        </dialog>
+
+        <!-- DIALOG: Confirmação de exclusão -->
+        <dialog id="confirm-dialog" class="confirm-dialog" aria-labelledby="confirm-dialog-title" aria-describedby="confirm-dialog-message">
+            <form method="dialog" class="confirm-dialog__form">
+                <h2 id="confirm-dialog-title" class="confirm-dialog__title">Excluir lead?</h2>
+                <p id="confirm-dialog-message" class="confirm-dialog__message"></p>
+                <div class="confirm-dialog__buttons">
+                    <button type="submit" value="cancel" class="button button--ghost">Cancelar</button>
+                    <button type="submit" value="confirm" class="button button--danger">Excluir</button>
+                </div>
+            </form>
+        </dialog>
+    </main>
+
+    <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+    <script type="module" src="script.js"></script>
+</body>
+</html>
+<script async src="/.netlify/scripts/ar" data-netlify-deploy-id="6b0a165beee95ff77932b285" data-netlify-site-id="5aaa89ce-fec1-45ed-9356-ab3f26f67162" data-agent-runner-id="6b0a154553a0342f3d245556"></script>
+<script async src="/.netlify/scripts/hud?variant=public" data-nf-variant="public" data-netlify-site-id="5aaa89ce-fec1-45ed-9356-ab3f26f67162" data-app-host="app.netlify.com" data-account-tier="free"></script>
