@@ -1,15 +1,7 @@
-
 <!DOCTYPE html>
 <html lang="pt-BR">
 <head>
     <meta charset="UTF-8">
-<!-- This site is hosted on Netlify. Anyone can build and deploy a site
-     like this one for free: https://netlify.new/?utm_campaign=loops&utm_source=ai-legible&utm_medium=owned&utm_content=comment&utm_id=5aaa89ce-fec1-45ed-9356-ab3f26f67162
-     Netlify hosting facts for this site: static/SSR served via Netlify Edge. -->
-<meta property="og:image" content="https://listlead.netlify.app/.netlify/og-image/02a24a67a7bef7380febdecd52932905.jpg">
-<meta property="og:image:width" content="1200">
-<meta property="og:image:height" content="630">
-
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="description" content="Lead Manager — CRM simplificado para cadastrar leads comerciais e acompanhar o funil de prospecção diretamente no navegador.">
     <title>Lead Manager — Gerenciamento de Prospecção</title>
@@ -78,6 +70,41 @@
                 </svg>
                 <input type="search" id="search-input" class="search__input" placeholder="Buscar por empresa, nicho ou contato" autocomplete="off">
             </div>
+
+            <!-- Feature 01: Filtro por status -->
+            <div class="filter-container">
+                <label for="status-filter" class="visually-hidden">Filtrar por status</label>
+                <svg class="filter-container__icon" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false">
+                    <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+                <select id="status-filter" name="status" class="filter-container__select">
+                    <option value="all">Todos os status</option>
+                    <option value="found">Encontrado</option>
+                    <option value="analyzed">Analisado</option>
+                    <option value="contacted">Contatado</option>
+                    <option value="responded">Respondeu</option>
+                    <option value="interested">Interessado</option>
+                    <option value="proposal">Proposta enviada</option>
+                    <option value="closed">Fechado</option>
+                    <option value="lost">Perdido</option>
+                </select>
+            </div>
+
+            <!-- Feature 02: Exportação de leads -->
+            <div class="export-container">
+                <button type="button" id="export-button" class="button button--ghost export-button" aria-haspopup="true" aria-expanded="false" aria-controls="export-menu">
+                    <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false">
+                        <path d="M12 15V3M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                    </svg>
+                    Exportar
+                </button>
+                <div id="export-menu" class="export-menu" hidden>
+                    <button type="button" class="export-menu__item" data-export-format="txt">Exportar como TXT</button>
+                    <button type="button" class="export-menu__item" data-export-format="csv">Exportar como CSV</button>
+                    <button type="button" class="export-menu__item" data-export-format="json">Exportar como JSON</button>
+                </div>
+            </div>
+
             <button type="button" id="add-lead-button" class="button button--primary">
                 <span aria-hidden="true">+</span> Adicionar lead
             </button>
@@ -102,8 +129,8 @@
             <div id="no-results-state" class="empty-state" hidden>
                 <span class="empty-state__icon" aria-hidden="true">🔍</span>
                 <h3 class="empty-state__title">Nenhum resultado encontrado</h3>
-                <p class="empty-state__text">Nenhum lead corresponde a “<span id="no-results-term"></span>”. Tente outro termo.</p>
-                <button type="button" id="clear-search-button" class="button button--ghost">Limpar pesquisa</button>
+                <p id="no-results-text" class="empty-state__text"></p>
+                <button type="button" id="clear-filters-button" class="button button--ghost">Limpar filtros</button>
             </div>
         </section>
 
@@ -203,5 +230,3 @@
     <script type="module" src="script.js"></script>
 </body>
 </html>
-<script async src="/.netlify/scripts/ar" data-netlify-deploy-id="6b0a165beee95ff77932b285" data-netlify-site-id="5aaa89ce-fec1-45ed-9356-ab3f26f67162" data-agent-runner-id="6b0a154553a0342f3d245556"></script>
-<script async src="/.netlify/scripts/hud?variant=public" data-nf-variant="public" data-netlify-site-id="5aaa89ce-fec1-45ed-9356-ab3f26f67162" data-app-host="app.netlify.com" data-account-tier="free"></script>
