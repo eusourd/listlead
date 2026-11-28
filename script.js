@@ -1,4 +1,3 @@
-
 /* =================================
    1. CONSTANTS
 ================================= */
@@ -78,10 +77,41 @@ const APP_CONFIG = Object.freeze({
     toastDuration: 3200,
     whatsappMinDigits: 10,
     whatsappMaxDigits: 15,
-    locale: "pt-BR"
+    locale: "pt-BR",
+    downloadCleanupDelay: 1000
 });
 
 const INSTAGRAM_PATTERN = /^[a-z0-9._]{1,30}$/i;
+
+/* Valor especial do filtro: é uma opção da interface, nunca o status de um lead. */
+const STATUS_FILTER_ALL = "all";
+
+const EXPORT_FILE_PREFIX = "lead-manager";
+
+const EXPORT_FORMATS = Object.freeze({
+    txt: { extension: "txt", mime: "text/plain;charset=utf-8" },
+    csv: { extension: "csv", mime: "text/csv;charset=utf-8" },
+    json: { extension: "json", mime: "application/json;charset=utf-8" }
+});
+
+/* Colunas do CSV, na ordem do modelo de dados. */
+const CSV_HEADERS = Object.freeze([
+    "id",
+    "company",
+    "niche",
+    "contactName",
+    "whatsapp",
+    "instagram",
+    "website",
+    "source",
+    "status",
+    "notes",
+    "createdAt",
+    "updatedAt"
+]);
+
+const CSV_BOM = "\uFEFF";
+const CSV_FORMULA_PATTERN = /^[=+\-@\t\r]/;
 
 const ICON_PATHS = Object.freeze({
     edit: "M4 20h4L18.5 9.5a2.1 2.1 0 0 0-4-4L4 16v4zM13.5 6.5l4 4",
@@ -117,6 +147,13 @@ class StorageError extends Error {
     }
 }
 
+class ExportError extends Error {
+    constructor(message) {
+        super(message);
+        this.name = "ExportError";
+    }
+}
+
 /* =================================
    2. DOM ELEMENTS
 ================================= */
@@ -133,6 +170,9 @@ const elements = Object.freeze({
     statLost: document.querySelector("#stat-lost"),
 
     searchInput: document.querySelector("#search-input"),
+    statusFilter: document.querySelector("#status-filter"),
+    exportButton: document.querySelector("#export-button"),
+    exportMenu: document.querySelector("#export-menu"),
     addLeadButton: document.querySelector("#add-lead-button"),
     emptyAddButton: document.querySelector("#empty-add-button"),
 
@@ -140,8 +180,8 @@ const elements = Object.freeze({
     leadCount: document.querySelector("#lead-count"),
     emptyState: document.querySelector("#empty-state"),
     noResultsState: document.querySelector("#no-results-state"),
-    noResultsTerm: document.querySelector("#no-results-term"),
-    clearSearchButton: document.querySelector("#clear-search-button"),
+    noResultsText: document.querySelector("#no-results-text"),
+    clearFiltersButton: document.querySelector("#clear-filters-button"),
 
     leadDialog: document.querySelector("#lead-dialog"),
     leadDialogTitle: document.querySelector("#lead-dialog-title"),
@@ -164,6 +204,7 @@ const elements = Object.freeze({
 const state = {
     leads: [],
     searchTerm: "",
+    statusFilter: STATUS_FILTER_ALL,
     editingLeadId: null,
     isStorageLocked: false,
     toastTimeoutId: null
@@ -275,6 +316,8 @@ const isNonEmptyString = (value) => typeof value === "string" && value.trim().le
 const isValidStatus = (status) => STATUS_LABEL_BY_VALUE.has(status);
 
 const isValidSource = (source) => SOURCE_LABEL_BY_VALUE.has(source);
+
+const isValidStatusFilter = (value) => value === STATUS_FILTER_ALL || isValidStatus(value);
 
 const isValidIsoDate = (value) =>
     typeof value === "string" && !Number.isNaN(Date.parse(value)) && value.includes("T");
@@ -487,13 +530,17 @@ const normalizeSearchText = (value) =>
         .toLowerCase()
         .trim();
 
-function filterLeads(leads, searchTerm) {
+/** Pesquisa + status combinados com AND. Não altera a lista original. */
+function filterLeads(leads, { searchTerm = "", status = STATUS_FILTER_ALL } = {}) {
     const term = normalizeSearchText(searchTerm);
-    if (!term) return leads;
 
-    return leads.filter(({ company, niche, contactName }) =>
-        [company, niche, contactName].some((field) => normalizeSearchText(field).includes(term))
-    );
+    return leads.filter(({ company, niche, contactName, status: leadStatus }) => {
+        const matchesStatus = status === STATUS_FILTER_ALL || leadStatus === status;
+        const matchesSearch =
+            !term || [company, niche, contactName].some((field) => normalizeSearchText(field).includes(term));
+
+        return matchesStatus && matchesSearch;
+    });
 }
 
 const sortLeadsByNewest = (leads) =>
@@ -514,7 +561,117 @@ const getStatusStep = (status) =>
     STATUS_OPTIONS.findIndex(({ value }) => value === status) + 1;
 
 /* =================================
-   7. RENDERING
+   7. EXPORT
+================================= */
+/* Os conversores são funções puras (leads → texto).
+   Apenas downloadFile usa APIs do navegador. */
+
+const NOT_INFORMED = "Não informado";
+const TXT_DIVIDER = "=".repeat(36);
+
+const formatDate = (isoDate) => dateFormatter.format(new Date(isoDate));
+
+function convertToJSON(leads) {
+    return JSON.stringify(leads, null, 2);
+}
+
+const isInstagramHandle = (value) =>
+    value.startsWith("@") && INSTAGRAM_PATTERN.test(value.slice(1));
+
+/** Evita CSV Injection: texto que parece fórmula ganha um apóstrofo no início. */
+function neutralizeFormula(value) {
+    if (!CSV_FORMULA_PATTERN.test(value) || isInstagramHandle(value)) return value;
+    return `'${value}`;
+}
+
+/** Envolve o valor em aspas e duplica as aspas internas (vírgulas e quebras de linha ficam seguras). */
+function escapeCSV(value) {
+    const text = neutralizeFormula(String(value ?? ""));
+    return `"${text.replaceAll('"', '""')}"`;
+}
+
+function convertToCSV(leads) {
+    const rows = leads.map((lead) =>
+        CSV_HEADERS.map((header) => escapeCSV(lead[header])).join(",")
+    );
+
+    return [CSV_HEADERS.join(","), ...rows].join("\r\n");
+}
+
+function formatLeadAsTXT(lead) {
+    return [
+        `EMPRESA: ${lead.company}`,
+        `NICHO: ${lead.niche}`,
+        `CONTATO: ${lead.contactName || NOT_INFORMED}`,
+        `WHATSAPP: ${lead.whatsapp || NOT_INFORMED}`,
+        `INSTAGRAM: ${lead.instagram || NOT_INFORMED}`,
+        `WEBSITE: ${lead.website || NOT_INFORMED}`,
+        `ORIGEM: ${SOURCE_LABEL_BY_VALUE.get(lead.source) ?? lead.source}`,
+        `STATUS: ${STATUS_LABEL_BY_VALUE.get(lead.status) ?? lead.status}`,
+        "",
+        "OBSERVAÇÕES:",
+        lead.notes || "Sem observações",
+        "",
+        `DATA DE CRIAÇÃO: ${formatDate(lead.createdAt)}`,
+        `ÚLTIMA ATUALIZAÇÃO: ${formatDate(lead.updatedAt)}`,
+        TXT_DIVIDER
+    ].join("\n");
+}
+
+function convertToTXT(leads) {
+    const header = [TXT_DIVIDER, "LEAD MANAGER", "EXPORTAÇÃO DE LEADS", TXT_DIVIDER].join("\n");
+    return `${[header, ...leads.map(formatLeadAsTXT)].join("\n\n")}\n`;
+}
+
+/* O BOM UTF-8 só existe no CSV: ajuda o Excel a reconhecer os acentos. */
+const EXPORT_CONVERTERS = Object.freeze({
+    txt: convertToTXT,
+    csv: (leads) => `${CSV_BOM}${convertToCSV(leads)}`,
+    json: convertToJSON
+});
+
+/** Nome padrão: lead-manager-AAAA-MM-DD.ext (data local do momento da exportação). */
+function buildExportFilename(extension, date = new Date()) {
+    const pad = (number) => String(number).padStart(2, "0");
+    const day = `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+
+    return `${EXPORT_FILE_PREFIX}-${day}.${extension}`;
+}
+
+function downloadFile(content, filename, mimeType) {
+    const url = URL.createObjectURL(new Blob([content], { type: mimeType }));
+    const link = createElement("a", { attributes: { href: url, download: filename } });
+
+    document.body.append(link);
+    link.click();
+    link.remove();
+
+    // Libera a URL temporária só depois que o navegador iniciou o download.
+    setTimeout(() => URL.revokeObjectURL(url), APP_CONFIG.downloadCleanupDelay);
+}
+
+/** Exporta TODOS os leads recebidos (nunca apenas os visíveis na tela). */
+function exportLeads(leads, format) {
+    if (leads.length === 0) {
+        throw new ExportError("Não há leads para exportar.");
+    }
+
+    if (!Object.hasOwn(EXPORT_FORMATS, format)) {
+        throw new ExportError("Formato de exportação inválido.");
+    }
+
+    const { extension, mime } = EXPORT_FORMATS[format];
+
+    try {
+        const content = EXPORT_CONVERTERS[format](leads);
+        downloadFile(content, buildExportFilename(extension), mime);
+    } catch {
+        throw new ExportError("Não foi possível gerar o arquivo de exportação.");
+    }
+}
+
+/* =================================
+   8. RENDERING
 ================================= */
 
 function createElement(tagName, { className, text, attributes = {} } = {}) {
@@ -665,13 +822,27 @@ function renderDashboard() {
     elements.statLost.textContent = lost;
 }
 
+function getNoResultsMessage() {
+    const term = state.searchTerm.trim();
+    const statusLabel = STATUS_LABEL_BY_VALUE.get(state.statusFilter);
+
+    if (term && statusLabel) {
+        return `Nenhum lead com o status “${statusLabel}” corresponde a “${term}”.`;
+    }
+
+    if (statusLabel) {
+        return "Não encontramos leads com esse status.";
+    }
+
+    return `Nenhum lead corresponde a “${term}”. Tente outro termo.`;
+}
+
 function renderEmptyState(visibleCount) {
     const hasLeads = state.leads.length > 0;
-    const hasSearch = state.searchTerm.trim().length > 0;
 
     elements.emptyState.hidden = hasLeads;
-    elements.noResultsState.hidden = !(hasLeads && hasSearch && visibleCount === 0);
-    elements.noResultsTerm.textContent = state.searchTerm.trim();
+    elements.noResultsState.hidden = !(hasLeads && visibleCount === 0);
+    elements.noResultsText.textContent = getNoResultsMessage();
 }
 
 function renderLeadCount(visibleCount) {
@@ -688,7 +859,9 @@ function renderLeadCount(visibleCount) {
 }
 
 function renderLeads() {
-    const visibleLeads = sortLeadsByNewest(filterLeads(state.leads, state.searchTerm));
+    const visibleLeads = sortLeadsByNewest(
+        filterLeads(state.leads, { searchTerm: state.searchTerm, status: state.statusFilter })
+    );
     const fragment = document.createDocumentFragment();
 
     visibleLeads.forEach((lead) => fragment.append(createLeadCard(lead)));
@@ -732,13 +905,17 @@ function showToast(message, type = "success") {
     }, APP_CONFIG.toastDuration);
 }
 
+/** Foca um controle do card. Retorna false se o card não está na lista (ex.: saiu do filtro). */
 function focusLeadControl(leadId, selector) {
     const card = elements.leadList.querySelector(`[data-id="${CSS.escape(leadId)}"]`);
-    card?.querySelector(selector)?.focus();
+    const control = card?.querySelector(selector) ?? null;
+
+    control?.focus();
+    return control !== null;
 }
 
 /* =================================
-   8. FORM HANDLING
+   9. FORM HANDLING
 ================================= */
 
 const getFormField = (name) => elements.leadForm.elements.namedItem(name);
@@ -842,7 +1019,7 @@ function confirmAction({ title, message, confirmLabel }) {
 }
 
 /* =================================
-   9. EVENT HANDLERS
+   10. EVENT HANDLERS
 ================================= */
 
 /** Persiste primeiro; só atualiza o estado e a interface se a gravação funcionar. */
@@ -863,7 +1040,7 @@ function handleOperationError(error) {
         return;
     }
 
-    if (error instanceof ValidationError || error instanceof StorageError) {
+    if (error instanceof ValidationError || error instanceof StorageError || error instanceof ExportError) {
         const message = error instanceof ValidationError
             ? Object.values(error.errors).join(" ")
             : error.message;
@@ -932,7 +1109,8 @@ function handleStatusChange(leadId, status) {
     try {
         const { lead, leads } = updateLeadStatus(state.leads, leadId, status);
         commitLeads(leads);
-        focusLeadControl(leadId, ".status-select");
+        // Com um filtro ativo o lead pode sair da lista: nesse caso o foco volta ao filtro.
+        if (!focusLeadControl(leadId, ".status-select")) elements.statusFilter.focus();
         showToast(`Status alterado para “${STATUS_LABEL_BY_VALUE.get(lead.status)}”.`);
     } catch (error) {
         renderLeads(); // restaura o valor anterior no select
@@ -973,11 +1151,63 @@ function handleSearchInput(event) {
     renderLeads();
 }
 
-function handleClearSearch() {
+function handleStatusFilterChange(event) {
+    const { value } = event.target;
+
+    if (!isValidStatusFilter(value)) {
+        event.target.value = state.statusFilter;
+        return;
+    }
+
+    state.statusFilter = value;
+    renderLeads();
+}
+
+function handleClearFilters() {
     state.searchTerm = "";
+    state.statusFilter = STATUS_FILTER_ALL;
     elements.searchInput.value = "";
+    elements.statusFilter.value = STATUS_FILTER_ALL;
     renderLeads();
     elements.searchInput.focus();
+}
+
+function setExportMenuOpen(isOpen) {
+    elements.exportMenu.hidden = !isOpen;
+    elements.exportButton.setAttribute("aria-expanded", String(isOpen));
+}
+
+function handleExportButtonClick() {
+    setExportMenuOpen(elements.exportMenu.hidden);
+}
+
+function handleExportMenuClick(event) {
+    const button = event.target.closest("[data-export-format]");
+    if (!button) return;
+
+    setExportMenuOpen(false);
+    elements.exportButton.focus();
+
+    try {
+        exportLeads(state.leads, button.dataset.exportFormat);
+        showToast("Download iniciado.");
+    } catch (error) {
+        handleOperationError(error);
+    }
+}
+
+/** Fecha o menu de exportação ao clicar fora dele. */
+function handleDocumentClick(event) {
+    if (!elements.exportMenu.hidden && !event.target.closest(".export-container")) {
+        setExportMenuOpen(false);
+    }
+}
+
+function handleDocumentKeydown(event) {
+    if (event.key === "Escape" && !elements.exportMenu.hidden) {
+        setExportMenuOpen(false);
+        elements.exportButton.focus();
+    }
 }
 
 function handleDialogClick(event) {
@@ -1018,7 +1248,13 @@ function bindEvents() {
     elements.addLeadButton.addEventListener("click", () => openLeadDialog());
     elements.emptyAddButton.addEventListener("click", () => openLeadDialog());
     elements.searchInput.addEventListener("input", handleSearchInput);
-    elements.clearSearchButton.addEventListener("click", handleClearSearch);
+    elements.statusFilter.addEventListener("change", handleStatusFilterChange);
+    elements.clearFiltersButton.addEventListener("click", handleClearFilters);
+
+    elements.exportButton.addEventListener("click", handleExportButtonClick);
+    elements.exportMenu.addEventListener("click", handleExportMenuClick);
+    document.addEventListener("click", handleDocumentClick);
+    document.addEventListener("keydown", handleDocumentKeydown);
 
     elements.leadList.addEventListener("click", handleLeadListClick);
     elements.leadList.addEventListener("change", handleLeadListChange);
@@ -1034,7 +1270,7 @@ function bindEvents() {
 }
 
 /* =================================
-   10. INITIALIZATION
+   11. INITIALIZATION
 ================================= */
 
 function syncFromStorage() {
@@ -1054,6 +1290,8 @@ function syncFromStorage() {
 
 function initializeApp() {
     populateSelect(elements.sourceSelect, SOURCE_OPTIONS);
+    // Alguns navegadores restauram o valor do select ao recarregar; o estado manda.
+    elements.statusFilter.value = state.statusFilter;
     bindEvents();
     syncFromStorage();
 }
